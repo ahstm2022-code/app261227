@@ -1,8 +1,8 @@
-key.json
+﻿key.json
 *.json
 .env
 secrets.toml
-.streamlit/secrets.toml
+.streamlit/
 venv/
 .venv/
 __pycache__/
