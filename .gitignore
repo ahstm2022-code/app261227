@@ -1,0 +1,10 @@
+﻿key.json
+*.json
+.env
+secrets.toml
+.streamlit/
+venv/
+.venv/
+__pycache__/
+backup/
+*.xlsx
