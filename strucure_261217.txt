@@ -1,0 +1,11 @@
+app261213/
+├─ app.py                 입구: 설정과 메뉴 등록만
+├─ home.py                메인 화면(날짜, 인삿말, 버튼)
+├─ common/
+│   ├─ menu.py            메뉴 목록 (업무 추가·삭제는 여기만 수정)
+│   ├─ config.py          경로 설정
+│   └─ excel.py           공통 엑셀 함수
+└─ modules/person/
+    ├─ page.py            화면
+    ├─ service.py         엑셀 읽기·쓰기 (화면과 분리)
+    └─ guide.md           인원 업무 가이드라인(빈 양식)
