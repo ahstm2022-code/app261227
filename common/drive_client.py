@@ -1,17 +1,16 @@
-"""구글 드라이브 API: 엑셀 내려받기·올리기, 백업 만들기·정리."""
+"""구글 드라이브 API: 엑셀 내려받기·올리기, 백업 저장."""
 import io
-from datetime import datetime
+import json
 
 import streamlit as st
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 
-from common.config import (
-    KEY_PATH, SCOPES, EXCEL_FILE_ID, BACKUP_FOLDER_ID, BACKUP_KEEP,
-)
+from common.config import KEY_PATH, SCOPES, EXCEL_FILE_ID, BACKUP_FOLDER_ID
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+BACKUP_PREFIX = "투입입력_백업_"
 
 
 class ConflictError(Exception):
@@ -19,17 +18,10 @@ class ConflictError(Exception):
 
 
 def _credentials():
-    """1순위: 로컬 키 파일. 2순위: 스트림릿 클라우드 시크릿."""
+    """1순위: 로컬 키 파일. 2순위: 스트림릿 클라우드 시크릿(gcp_json)."""
     if KEY_PATH.exists():
         return Credentials.from_service_account_file(str(KEY_PATH), scopes=SCOPES)
-    try:
-        info = dict(st.secrets["gcp_service_account"])
-    except Exception:
-        raise FileNotFoundError(
-            "서비스 계정 키를 찾을 수 없습니다.\n"
-            f"- 로컬: {KEY_PATH} 에 key.json을 두세요.\n"
-            "- 배포: 스트림릿 Secrets에 [gcp_service_account]를 등록하세요."
-        )
+    info = json.loads(st.secrets["gcp_json"])
     return Credentials.from_service_account_info(info, scopes=SCOPES)
 
 
@@ -76,35 +68,33 @@ def upload_bytes(data: bytes, expected_modified: str, file_id: str = EXCEL_FILE_
 
 
 def backup(data: bytes) -> str:
-    """백업 폴더에 '투입입력_YYMMDD_HHMMSS.xlsx'로 저장한다."""
-    stamp = datetime.now().strftime("%y%m%d_%H%M%S")
-    name = f"투입입력_{stamp}.xlsx"
+    """백업 슬롯(투입입력_백업_1~3) 중 가장 오래 전에 저장된 파일의 내용을 덮어쓴다.
+    새 파일을 만들지 않으므로 서비스 계정의 저장 공간 제한을 피한다."""
+    svc = _service()
+    res = svc.files().list(
+        q=(
+            f"'{BACKUP_FOLDER_ID}' in parents "
+            f"and name contains '{BACKUP_PREFIX}' and trashed = false"
+        ),
+        fields="files(id,name,modifiedTime)",
+        pageSize=50,
+    ).execute()
+    slots = res.get("files", [])
+    if not slots:
+        raise RuntimeError(
+            "백업 파일이 없습니다. backup 폴더에 "
+            "'투입입력_백업_1.xlsx' ~ '투입입력_백업_3.xlsx'를 만들어 두세요."
+        )
+    target = min(slots, key=lambda f: f["modifiedTime"])
     media = MediaIoBaseUpload(io.BytesIO(data), mimetype=XLSX_MIME, resumable=False)
-    _service().files().create(
-        body={"name": name, "parents": [BACKUP_FOLDER_ID]},
+    _service().files().update(
+        fileId=target["id"],
         media_body=media,
         fields="id",
     ).execute()
-    return name
+    return target["name"]
 
 
 def prune_backups() -> list[str]:
-    """백업 폴더에서 최근 BACKUP_KEEP개만 남기고 나머지는 휴지통으로 보낸다."""
-    svc = _service()
-    query = (
-        f"'{BACKUP_FOLDER_ID}' in parents "
-        "and name contains '투입입력_' and trashed = false"
-    )
-    res = svc.files().list(
-        q=query,
-        fields="files(id,name,createdTime)",
-        orderBy="createdTime desc",
-        pageSize=200,
-    ).execute()
-    removed = []
-    for f in res.get("files", [])[BACKUP_KEEP:]:
-        svc.files().update(
-            fileId=f["id"],
-            body={"trashed": True},
-            fields="id",
-        ).execute()
+    """슬롯 방식에서는 정리할 것이 없다. 기존 호출 코드와 맞추기 위해 빈 목록을 돌려준다."""
+    return []
